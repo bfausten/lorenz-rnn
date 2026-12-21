@@ -4,19 +4,11 @@ __generated_with = "0.25.2"
 app = marimo.App()
 
 
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## A toy exercise
-    """)
-    return
-
-
 @app.cell
 def _():
     import numpy as np, matplotlib.pyplot as plt, marimo as mo
 
-    return mo, np, plt
+    return np, plt
 
 
 @app.cell
@@ -55,7 +47,7 @@ def _(forward, loss):
 
 @app.cell
 def _(np):
-    # backward pass
+    # bptt
     def backward(W, U, x, h, y):
         g = np.zeros_like(h)
         for i in range(len(g)-1, 0, -1):
@@ -69,7 +61,7 @@ def _(np):
 
 @app.cell
 def _(forward, loss):
-    # grad check
+    # gradient check
     def grad_check(W, U, x, y, eps=1e-5):
         lw = (loss(forward(W+eps, U,x),y) - loss(forward(W-eps, U, x), y)) / (2*eps)
         lu = (loss(forward(W, U+eps,x),y) - loss(forward(W, U-eps, x), y)) / (2*eps)
@@ -81,10 +73,10 @@ def _(forward, loss):
 @app.cell
 def _(U, W, backward, grad_check, h, np, x, y):
     # compare backward with grad check
-    b = np.array(backward(W,U,x,h,y))
-    g = np.array(grad_check(W,U,x,y))
-    d = b-g
-    print('backward: ', b, 'grad_check: ', g, 'difference: ', d)
+    _b = np.array(backward(W,U,x,h,y))
+    _g = np.array(grad_check(W,U,x,y))
+    _d = _b-_g
+    print('backward: ', _b, 'grad_check: ', _g, 'difference: ', _d)
     return
 
 
@@ -131,16 +123,55 @@ def _(np):
     import rnn
     # shape test
     _rng = np.random.default_rng(0)
-    _dx, _dy, _dh, _T = 3, 3, 5, 7
-    _x = _rng.normal(0,1,(_T, _dx))
+    _B, _dx, _dy, _dh, _T = 4, 3, 3, 5, 7
+    _x = _rng.normal(0,1,(_B, _T, _dx))
     _params = rnn.init_params(_dx,_dh,_dy,_rng)
     _h, _y_hat = rnn.forward(_params, _x)
-    print(_h.shape, _y_hat.shape)
+    print(_h.shape, _y_hat.shape)  # (4, 8, 5) (4, 7, 3)
 
     # result test
     _params = {'Wh': np.array([[0.5]]), 'Wx': np.array([[0.001]]), 'Wy': np.array([[1000]]), 'b': np.array([0])}
-    _x = [[1],[2],[3]]
+    _x = np.array([[[1],[2],[3]]])  # B=1 chunk, T=3, dx=1
     print(rnn.forward(_params, _x))
+    return (rnn,)
+
+
+@app.cell
+def _(np, rnn):
+    # gradient check for rnn.py
+    def grad_check_rnn(params, x, y, eps=1e-5):
+        params = {k: np.array(v, dtype=float) for k, v in params.items()}
+        num = {}
+        for k in params:
+            num[k] = np.zeros(params[k].shape)
+            for i in np.ndindex(params[k].shape):
+                old = params[k][i]
+                params[k][i] = old + eps
+                l_plus = rnn.loss(rnn.forward(params, x)[1], y)
+                params[k][i] = old - eps
+                l_minus = rnn.loss(rnn.forward(params, x)[1], y)
+                params[k][i] = old
+                num[k][i] = (l_plus - l_minus) / (2*eps)
+        return num
+
+    return (grad_check_rnn,)
+
+
+@app.cell
+def _(grad_check_rnn, np, rnn):
+    # compare backward with grad_check_rnn
+    _rng = np.random.default_rng(1)
+    _B, _dx, _dh, _dy, _T = 4, 3, 5, 2, 7
+    _params = rnn.init_params(_dx, _dh, _dy, _rng)
+    _params['b'] = 0.1 * _rng.normal(0, 1, _dh)
+    _x = _rng.normal(0, 1, (_B, _T, _dx))
+    _y = _rng.normal(0, 1, (_B, _T, _dy))
+    _h, _y_hat = rnn.forward(_params, _x)
+    _grads = rnn.backward(_params, _x, _h, _y_hat, _y)
+    _num = grad_check_rnn(_params, _x, _y)
+    for _k in _params:
+        _err = np.linalg.norm(_grads[_k] - _num[_k]) / np.linalg.norm(_num[_k])
+        print(f'{_k}: shape {_grads[_k].shape}, relative error {_err:.1e}')
     return
 
 
